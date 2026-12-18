@@ -156,11 +156,6 @@ static void lwm2m_notify_job(avs_sched_t *sched, const void *anjay_ptr) {
         basic_sensor_objects_update(anjay);
     }
 
-    if (menu_is_module_persistence_enabled()
-            && persistence_mod_persist_if_required(anjay)) {
-        LOG(ERROR, "Failed to persist modules");
-    }
-
     heartbeat_led_toggle();
 
     cycle++;
@@ -318,7 +313,7 @@ static int setup_required_objects(void) {
 #endif // USE_SIM_BOOTSTRAP
 
     if (menu_is_module_persistence_enabled()) {
-        if (!persistence_mod_restore(g_anjay)) {
+        if (avs_is_ok(anjay_persistence_restore_state(g_anjay))) {
             LOG(INFO, "Restored Anjay modules from Persistence");
             return 0;
         }
@@ -351,6 +346,11 @@ static anjay_t *create_and_setup_anjay(void) {
                 menu_is_sms_trigger_enabled() ? g_config.local_msisdn : NULL,
 #endif // USE_SMS_TRIGGER
     };
+    if (menu_is_module_persistence_enabled()) {
+        config.persistence_open_cb = persistence_open;
+        config.persistence_close_cb = persistence_close;
+        config.persistence_failure_cb = persistence_failure;
+    }
 
     anjay_t *anjay = NULL;
 #ifdef ANJAY_WITH_CORE_PERSISTENCE
@@ -461,10 +461,6 @@ static void lwm2m_thread(void const *user_arg) {
 
 #ifdef ANJAY_WITH_CORE_PERSISTENCE
     LOG(INFO, "Anjay stopped");
-    if (menu_is_module_persistence_enabled()
-            && persistence_mod_persist_if_required(anjay)) {
-        LOG(ERROR, "Failed to persist modules");
-    }
     avs_sched_del(&lwm2m_notify_job_handle);
 
     if (!sync_time_result && menu_is_core_persistence_enabled()) {

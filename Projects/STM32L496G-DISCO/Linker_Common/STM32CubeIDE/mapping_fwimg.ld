@@ -29,20 +29,23 @@
 */
 
 
-/* Slots must be aligned on 2048 bytes (0x800) */
+/* Slots must be aligned on 2048 bytes (0x800).
+ * Active and download slot sizes must be multiples of the SWAP area size:
+ * currently 8192 bytes (0x2000).
+ */
 
 /* swap (8 kbytes) */
-__ICFEDIT_SWAP_start__           = 0x080F0000;
-__ICFEDIT_SWAP_end__             = 0x080F1FFF;
+__ICFEDIT_SWAP_start__           = 0x080F4000;
+__ICFEDIT_SWAP_end__             = 0x080F5FFF;
 
-/* Active slot #1 (424 kbytes) */
+/* Active slot #1 (440 kbytes) */
 __ICFEDIT_SLOT_Active_1_start__  = 0x08086000;
-__ICFEDIT_SLOT_Active_1_end__    = 0x080EFFFF;
+__ICFEDIT_SLOT_Active_1_end__    = 0x080F3FFF;
 __ICFEDIT_SLOT_Active_1_header__ = __ICFEDIT_SLOT_Active_1_start__;
 
-/* Dwl slot #1 (424 kbytes) */
+/* Dwl slot #1 (440 kbytes) */
 __ICFEDIT_SLOT_Dwl_1_start__     = 0x08012000;
-__ICFEDIT_SLOT_Dwl_1_end__       = 0x0807bfff;
+__ICFEDIT_SLOT_Dwl_1_end__       = 0x0807FFFF;
 
 
 /* Slots not configured */

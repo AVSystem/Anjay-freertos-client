@@ -30,30 +30,23 @@
 
 // Last char denotes version
 #define MAGIC_CONFIG "anjay_nvm_conf\4"
-#define MAGIC_MODULES "anjay_nvm_mods\1"
+#define MAGIC_MODULES_A "anjay_nvm_md_a\1"
+#define MAGIC_MODULES_B "anjay_nvm_md_b\1"
 #define MAGIC_CORE "anjay_nvm_core\1"
 #define MAGIC_LEN (sizeof(MAGIC_CONFIG) - 1)
 
-AVS_STATIC_ASSERT(sizeof(MAGIC_CONFIG) == sizeof(MAGIC_MODULES),
-                  magic_size_config_neq_modules);
+AVS_STATIC_ASSERT(sizeof(MAGIC_CONFIG) == sizeof(MAGIC_MODULES_A),
+                  magic_size_config_neq_modules_a);
+AVS_STATIC_ASSERT(sizeof(MAGIC_CONFIG) == sizeof(MAGIC_MODULES_B),
+                  magic_size_config_neq_modules_b);
 AVS_STATIC_ASSERT(sizeof(MAGIC_CONFIG) == sizeof(MAGIC_CORE),
                   magic_size_config_neq_core);
 
 static size_t curr_offsets[_NVM_PARTITION_COUNT];
 
-static inline nvm_partition_t partition_from_ctx(void *ctx) {
-    nvm_partition_t partition = (nvm_partition_t) (uintptr_t) ctx;
-    nvm_partition_assert(partition);
-    return partition;
-}
-
-static inline void *partition_to_ctx(nvm_partition_t partition) {
-    return (void *) (uintptr_t) partition;
-}
-
 static int
 stream_writer(void *context, const void *buffer, size_t *inout_size) {
-    nvm_partition_t partition = partition_from_ctx(context);
+    nvm_partition_t partition = nvm_partition_partition_from_ctx(context);
     if (nvm_partition_driver_write(partition, curr_offsets[partition], buffer,
                                    *inout_size)) {
         return -1;
@@ -63,7 +56,7 @@ stream_writer(void *context, const void *buffer, size_t *inout_size) {
 }
 
 static int stream_reader(void *context, void *buffer, size_t *inout_size) {
-    nvm_partition_t partition = partition_from_ctx(context);
+    nvm_partition_t partition = nvm_partition_partition_from_ctx(context);
     if (nvm_partition_driver_read(partition, curr_offsets[partition], buffer,
                                   *inout_size)) {
         return -1;
@@ -76,7 +69,8 @@ static const char *partition_magic(nvm_partition_t partition) {
     nvm_partition_assert(partition);
     return (const char *[]) {
         [NVM_PARTITION_CONFIG] = MAGIC_CONFIG,
-        [NVM_PARTITION_MODULES] = MAGIC_MODULES,
+        [NVM_PARTITION_MODULES_A] = MAGIC_MODULES_A,
+        [NVM_PARTITION_MODULES_B] = MAGIC_MODULES_B,
         [NVM_PARTITION_CORE] = MAGIC_CORE,
     }[partition];
 }
@@ -106,9 +100,8 @@ int nvm_partition_stream_output_open(nvm_partition_t partition,
     *out_stream = NULL;
     if (!nvm_partition_clear(partition)) {
         curr_offsets[partition] = MAGIC_LEN;
-        *out_stream =
-                avs_stream_simple_output_create(stream_writer,
-                                                partition_to_ctx(partition));
+        *out_stream = avs_stream_simple_output_create(
+                stream_writer, nvm_partition_partition_to_ctx(partition));
     }
     return *out_stream ? 0 : -1;
 }
@@ -128,7 +121,7 @@ int nvm_partition_stream_input_open(nvm_partition_t partition,
     }
 
     curr_offsets[partition] = MAGIC_LEN;
-    *out_stream = avs_stream_simple_input_create(stream_reader,
-                                                 partition_to_ctx(partition));
+    *out_stream = avs_stream_simple_input_create(
+            stream_reader, nvm_partition_partition_to_ctx(partition));
     return *out_stream ? 0 : -1;
 }

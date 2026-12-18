@@ -20,8 +20,12 @@
 #include <anjay/core.h>
 
 void persistence_clear(void);
-int persistence_mod_restore(anjay_t *anjay);
-int persistence_mod_persist_if_required(anjay_t *anjay);
+avs_error_t persistence_open(void *arg,
+                             anjay_persistence_location_t location,
+                             anjay_persistence_open_mode_t mode,
+                             avs_stream_t **out_stream);
+avs_error_t persistence_close(void *arg, avs_stream_t *stream);
+void persistence_failure(void *arg);
 
 #ifdef ANJAY_WITH_CORE_PERSISTENCE
 void persistence_core_clear(void);

@@ -27,11 +27,11 @@
 
 AVS_STATIC_ASSERT(sizeof(uint32_t) == sizeof(size_t), size_t_is_32_bit);
 
-// we're using blocks 13, 14, 15 of 16 total (64K/each) of in-module QSPI flash
-// to not interfere with FOTA secondary partition; also assume partition ==
-// block
+// we're using blocks 12, 13, 14, 15 of 16 total (64K/each) of in-module QSPI
+// flash to not interfere with FOTA secondary partition; also assume partition
+// == block
 
-#define FIRST_BLOCK 13
+#define FIRST_BLOCK 12
 
 AVS_STATIC_ASSERT(FIRST_BLOCK + _NVM_PARTITION_COUNT
                           <= W25Q80EW_FLASH_SIZE / W25Q80EW_BLOCK_SIZE,

@@ -24,13 +24,24 @@
 
 typedef enum {
     NVM_PARTITION_CONFIG,
-    NVM_PARTITION_MODULES,
+    NVM_PARTITION_MODULES_A,
+    NVM_PARTITION_MODULES_B,
     NVM_PARTITION_CORE,
     _NVM_PARTITION_COUNT
 } nvm_partition_t;
 
 static inline void nvm_partition_assert(nvm_partition_t partition) {
     assert(partition >= 0 && partition < _NVM_PARTITION_COUNT);
+}
+
+static inline void *nvm_partition_partition_to_ctx(nvm_partition_t partition) {
+    return (void *) (uintptr_t) partition;
+}
+
+static inline nvm_partition_t nvm_partition_partition_from_ctx(void *ctx) {
+    nvm_partition_t partition = (nvm_partition_t) (uintptr_t) ctx;
+    nvm_partition_assert(partition);
+    return partition;
 }
 
 int nvm_partition_mark_valid(nvm_partition_t partition);

@@ -31,13 +31,13 @@
 
 /* Slots must be aligned on 2048 bytes (0x800) */
 
-/* Active slot #1 440 kBytes) */
+/* Active slot #1 (440 kBytes) */
 
 __ICFEDIT_SLOT_Active_1_header__ = 0x08012000;
 __ICFEDIT_SLOT_Active_1_start__  = 0x08012000;
 __ICFEDIT_SLOT_Active_1_end__    = 0x0807FFFF;
 
-/* Dwl slot #1 (952 kbytes) */
+/* Dwl slot #1 (440 kbytes) */
 __ICFEDIT_SLOT_Dwl_1_start__     = 0x90000000;
 __ICFEDIT_SLOT_Dwl_1_end__       = 0x9006DFFF;
 

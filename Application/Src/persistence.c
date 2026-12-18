@@ -23,6 +23,7 @@
 #include <avsystem/commons/avs_defs.h>
 #include <avsystem/commons/avs_log.h>
 #include <avsystem/commons/avs_stream.h>
+#include <avsystem/commons/avs_stream_simple_io.h>
 
 #include <anjay/attr_storage.h>
 #include <anjay/core.h>
@@ -31,42 +32,37 @@
 
 #include <nvm_partition.h>
 
+#if defined(STM32L496xx) || defined(STM32L462xx)
+#include "stm32l4xx_hal.h"
+#endif // defined(STM32L496xx) || defined(STM32L462xx)
+
+#if defined(STM32U585xx)
+#include "stm32u5xx_hal.h"
+#endif // defined(STM32U585xx)
+
 #define LOG(Level, ...) avs_log(persistence, Level, __VA_ARGS__)
 
-typedef avs_error_t restore_fn_t(anjay_t *anjay, avs_stream_t *stream);
-typedef avs_error_t persist_fn_t(anjay_t *anjay, avs_stream_t *stream);
-typedef bool is_modified_fn_t(anjay_t *anjay);
-typedef void purge_fn_t(anjay_t *anjay);
+static anjay_persistence_open_mode_t current_mode[2];
 
-struct persistence_target {
-    const char *name;
-    restore_fn_t *restore;
-    persist_fn_t *persist;
-    is_modified_fn_t *is_modified;
-    purge_fn_t *purge;
-};
+static inline int make_index(nvm_partition_t partition) {
+    return partition == NVM_PARTITION_MODULES_A ? 0 : 1;
+}
 
-static bool previous_attempt_failed;
+static anjay_persistence_open_mode_t
+get_current_mode(nvm_partition_t partition) {
+    return current_mode[make_index(partition)];
+}
 
-#define DECL_TARGET(Name)                          \
-    {                                              \
-        .name = AVS_QUOTE(Name),                   \
-        .restore = anjay_##Name##_restore,         \
-        .persist = anjay_##Name##_persist,         \
-        .is_modified = anjay_##Name##_is_modified, \
-        .purge = anjay_##Name##_purge              \
-    }
-
-static const struct persistence_target targets[] = {
-    DECL_TARGET(security_object), DECL_TARGET(server_object),
-    DECL_TARGET(attr_storage)
-};
-
-#undef DECL_TARGET
+static void set_current_mode(nvm_partition_t partition,
+                             anjay_persistence_open_mode_t mode) {
+    current_mode[make_index(partition)] = mode;
+}
 
 void persistence_clear(void) {
-    if (nvm_partition_clear(NVM_PARTITION_MODULES)) {
-        LOG(ERROR, "Failed to clear modules partition");
+    int result = nvm_partition_clear(NVM_PARTITION_MODULES_A);
+    result |= nvm_partition_clear(NVM_PARTITION_MODULES_B);
+    if (result) {
+        LOG(ERROR, "Failed to clear modules partitions");
     }
 #ifdef ANJAY_WITH_CORE_PERSISTENCE
     persistence_core_clear();
@@ -81,96 +77,73 @@ void persistence_core_clear(void) {
 }
 #endif // ANJAY_WITH_CORE_PERSISTENCE
 
-static int try_restore(anjay_t *anjay) {
-    avs_stream_t *stream;
-    if (nvm_partition_stream_input_open(NVM_PARTITION_MODULES, &stream)) {
+avs_error_t persistence_open(void *arg,
+                             anjay_persistence_location_t location,
+                             anjay_persistence_open_mode_t mode,
+                             avs_stream_t **out_stream) {
+    assert(mode == ANJAY_PERSISTENCE_OPEN_WRITE_TRUNCATE
+           || mode == ANJAY_PERSISTENCE_OPEN_READ);
+    assert(location == ANJAY_PERSISTENCE_LOCATION_A
+           || location == ANJAY_PERSISTENCE_LOCATION_B);
+    (void) arg;
+
+    nvm_partition_t partition = location == ANJAY_PERSISTENCE_LOCATION_A
+                                        ? NVM_PARTITION_MODULES_A
+                                        : NVM_PARTITION_MODULES_B;
+
+    set_current_mode(partition, mode);
+
+    if ((mode == ANJAY_PERSISTENCE_OPEN_READ
+                 ? nvm_partition_stream_input_open(partition, out_stream)
+                 : nvm_partition_stream_output_open(partition, out_stream))) {
         LOG(ERROR, "Failed to open partition stream");
-        return -1;
-    }
-    if (!stream) {
-        LOG(WARNING, "Partition not marked valid");
-        return -1;
+        return avs_errno(AVS_EIO);
     }
 
-    bool restore_failed = false;
-    for (size_t i = 0; i < AVS_ARRAY_SIZE(targets); i++) {
-        if (avs_is_err(targets[i].restore(anjay, stream))) {
-            LOG(ERROR, "Failed to restore %s", targets[i].name);
-            restore_failed = true;
-            break;
-        } else {
-            LOG(INFO, "Restored %s from persistence", targets[i].name);
-        }
+    if (!*out_stream) {
+        assert(mode == ANJAY_PERSISTENCE_OPEN_READ);
+        return avs_errno(AVS_ENOENT);
     }
 
-    if (avs_is_err(avs_stream_cleanup(&stream))) {
+    LOG(INFO, "Successfully open persistence partition");
+
+    return AVS_OK;
+}
+
+avs_error_t persistence_close(void *arg, avs_stream_t *stream) {
+    assert(stream);
+
+    (void) arg;
+
+    avs_error_t err;
+
+    void *stream_ctx;
+    if (avs_is_err(err = avs_stream_simple_get_context(stream, &stream_ctx))) {
+        LOG(ERROR, "Failed to get stream context");
+        return err;
+    }
+
+    nvm_partition_t partition = nvm_partition_partition_from_ctx(stream_ctx);
+
+    if (avs_is_err(err = avs_stream_cleanup(&stream))) {
         LOG(ERROR, "Failed to cleanup partition stream");
-        return -1;
+        return err;
     }
 
-    return restore_failed ? -1 : 0;
-}
-
-int persistence_mod_restore(anjay_t *anjay) {
-    if (try_restore(anjay)) {
-        for (size_t i = 0; i < AVS_ARRAY_SIZE(targets); i++) {
-            LOG(INFO, "Purging %s", targets[i].name);
-            targets[i].purge(anjay);
-        }
-        return -1;
-    }
-    return 0;
-}
-
-static bool any_changed(anjay_t *anjay) {
-    for (size_t i = 0; i < AVS_ARRAY_SIZE(targets); i++) {
-        if (targets[i].is_modified(anjay)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-int persistence_mod_persist_if_required(anjay_t *anjay) {
-    if (!previous_attempt_failed && !any_changed(anjay)) {
-        return 0;
-    }
-
-    previous_attempt_failed = true;
-
-    avs_stream_t *stream;
-    if (nvm_partition_stream_output_open(NVM_PARTITION_MODULES, &stream)
-            || !stream) {
-        LOG(ERROR, "Failed to open partition stream");
-        return -1;
-    }
-
-    bool persist_failed = false;
-    for (size_t i = 0; i < AVS_ARRAY_SIZE(targets); i++) {
-        if (avs_is_err(targets[i].persist(anjay, stream))) {
-            LOG(ERROR, "Failed to persist %s", targets[i].name);
-            persist_failed = true;
-            break;
-        }
-    }
-
-    if (avs_is_err(avs_stream_cleanup(&stream))) {
-        LOG(ERROR, "Failed to cleanup partition stream");
-        return -1;
-    }
-
-    if (persist_failed) {
-        return -1;
-    }
-
-    if (nvm_partition_mark_valid(NVM_PARTITION_MODULES)) {
+    if (get_current_mode(partition) == ANJAY_PERSISTENCE_OPEN_WRITE_TRUNCATE
+            && nvm_partition_mark_valid(partition)) {
         LOG(ERROR, "Failed to mark the partition valid");
-        return -1;
+        return avs_errno(AVS_EIO);
     }
 
-    LOG(INFO, "Successfully persisted modules");
-    previous_attempt_failed = false;
-    return 0;
+    return AVS_OK;
+}
+
+void persistence_failure(void *arg) {
+    (void) arg;
+
+    LOG(ERROR, "Persistence failure, restarting device");
+    HAL_NVIC_SystemReset();
 }
 
 #ifdef ANJAY_WITH_CORE_PERSISTENCE

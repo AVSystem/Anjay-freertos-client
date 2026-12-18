@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.12 (December 18th, 2026)
+
+### Improvements
+- Switched to the new Anjay persistence API
+- Updated Anjay version to 4.0.0
+
 ## 26.10 (October 8th, 2026)
 
 ### Improvements
